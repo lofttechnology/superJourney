@@ -55,9 +55,9 @@ async def test_answer_callback_advances_level(bot_client, repository):
 
     await user.click_button("answer:1:1")
 
-    # Correct callback answers edit the existing riddle card instead of sending
-    # a new message, so assert against the latest message's updated text.
-    assert "Столица Франции?" in user.get_last_message().text
+    progress = repository.get_progress(104)
+    assert progress["level"] == 2
+    assert progress["completed"] == 0
 
 
 @pytest.mark.asyncio
