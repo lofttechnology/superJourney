@@ -22,7 +22,16 @@ cp .env.example .env
 python -m app.main
 ```
 
-Optional `.env` settings: `DB_PATH` and `LEVELS_PATH`.
+You can also set `DB_PATH` and `LEVELS_PATH` in `.env`.
+
+To use a custom Telegram Bot API server, add its base URL to `.env` and restart the bot.
+Aiogram builds the request paths from this URL.
+
+```dotenv
+TELEGRAM_API_BASE_URL=http://127.0.0.1:8081
+```
+
+An unset or empty `TELEGRAM_API_BASE_URL` uses `https://api.telegram.org`.
 
 ## Configure levels
 

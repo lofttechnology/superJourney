@@ -6,8 +6,11 @@
 
 import asyncio
 import logging
+from os import getenv
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 
 from app.config import get_settings
 from app.domain.journey import load_riddles
@@ -27,7 +30,11 @@ async def main() -> None:
     levels = load_riddles(settings.levels_path)
     repository = UserProgressRepository(settings.db_path)
     journey = build_router(repository, levels)
-    bot = Bot(token=settings.telegram_token)
+    api_base_url = getenv("TELEGRAM_API_BASE_URL", "").strip()
+    session = None
+    if api_base_url:
+        session = AiohttpSession(api=TelegramAPIServer.from_base(api_base_url))
+    bot = Bot(token=settings.telegram_token, session=session)
     dispatcher = Dispatcher()
     dispatcher.include_router(journey.router)
     dispatcher.shutdown.register(journey.shutdown)
