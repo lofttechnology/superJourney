@@ -16,7 +16,9 @@ def game_service(levels):
 
 
 def test_answer_comparison_is_case_and_whitespace_insensitive(game_service):
-    result = game_service.resolve_answer(2, "  pArIs  ")
+    # The configured answer is Cyrillic "Париж", so use the same alphabet
+    # while checking case- and whitespace-insensitive matching.
+    result = game_service.resolve_answer(2, "  пАрИж  ")
 
     assert result == {
         "is_correct": True,
@@ -76,7 +78,7 @@ def test_final_card_includes_route_and_duration(game_service):
     assert "2/2" in text
 
 
-@pytest.mark.parametrize(("seconds", "expected"), [(0, "0м 0с"), (125, "2м 5с"), (3600, "1ч 0м 0с"), (None, "—")])
+@pytest.mark.parametrize("seconds,expected", [(0, "0м 0с"), (125, "2м 5с"), (3600, "1ч 0м 0с"), (None, "—")])
 def test_format_duration(seconds, expected):
     assert GameService.format_duration(seconds) == expected
 
