@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-import pytest_asyncio
 from aiogram import Bot, Dispatcher
 from aiogram_test_framework import TestClient
 
@@ -18,9 +17,13 @@ def levels() -> list[Riddle]:
     ]
 
 
-@pytest_asyncio.fixture
-async def bot_client(tmp_path: Path, levels: list[Riddle]):
-    repository = UserProgressRepository(tmp_path / "test.db")
+@pytest.fixture
+def repository(tmp_path: Path) -> UserProgressRepository:
+    return UserProgressRepository(tmp_path / "test.db")
+
+
+@pytest.fixture
+async def bot_client(repository: UserProgressRepository, levels: list[Riddle]):
     journey = build_router(repository, levels)
 
     def setup_dispatcher(bot: Bot, dispatcher: Dispatcher) -> None:
