@@ -7,6 +7,7 @@ from aiogram import Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.handlers.telegram_handlers import JourneyBot
+from app.infrastructure.database import UserProgressRepository
 from app.services.game_service import GameService
 
 
@@ -31,7 +32,7 @@ def install_route_selection() -> None:
     original_init = JourneyBot.__init__
     original_callback = JourneyBot.handle_callback
     original_text = JourneyBot.handle_text
-    original_start_game = JourneyBot.repository.__class__.start_game
+    original_start_game = UserProgressRepository.start_game
 
     def init(self, repository, routes):
         if not isinstance(routes, list) or not routes or not hasattr(routes[0], "route_id"):
@@ -140,5 +141,5 @@ def install_route_selection() -> None:
     JourneyBot.handle_text = handle_text
     JourneyBot._route_keyboard = route_keyboard
     JourneyBot._ensure_route_column = staticmethod(ensure_route_column)
-    JourneyBot.repository.__class__.start_game = start_game
+    UserProgressRepository.start_game = start_game
     JourneyBot._route_selection_installed = True
