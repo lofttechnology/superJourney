@@ -47,7 +47,7 @@ async def test_correct_text_answers_advance_and_complete_the_journey(bot_client)
 
 
 @pytest.mark.asyncio
-async def test_answer_callback_advances_level(bot_client):
+async def test_answer_callback_advances_level(bot_client, repository):
     user = bot_client.create_user(user_id=104, first_name="Drew")
     await user.send_command("start")
     await user.click_button("begin")
