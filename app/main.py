@@ -14,6 +14,8 @@ from app.handlers.route_selection import install_route_selection
 from app.handlers.telegram_handlers import build_router
 from app.infrastructure.database import UserProgressRepository
 
+#test auto test
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 
