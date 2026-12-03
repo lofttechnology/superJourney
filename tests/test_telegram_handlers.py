@@ -52,7 +52,6 @@ async def test_answer_callback_advances_level(bot_client, repository):
 
     await user.send_command("start")
     await user.click_button("begin")
-
     await user.click_button("answer:1:1")
 
     progress = repository.get_progress(104)
