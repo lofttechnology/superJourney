@@ -186,7 +186,6 @@ class GameService:
             f"⏱ Общее время прохождения: {self.format_duration(elapsed_seconds)}\n"
             f"⭐ Уровней пройдено: {self.total_levels}/{self.total_levels}\n\n"
             "Сохрани этот маршрут в памяти и отправляйся в новое приключение!\n"
-            "Теперь иди в кафе британские пекарни большой проспект петроградской стороны дом 80"
         )
 
     @staticmethod
