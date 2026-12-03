@@ -1,6 +1,14 @@
 import pytest
 
 
+def _button_callback_data(message) -> str:
+    """Read callback data from either raw Telegram dictionaries or aiogram models."""
+    markup = message.reply_markup
+    if isinstance(markup, dict):
+        return markup["inline_keyboard"][0][0]["callback_data"]
+    return markup.inline_keyboard[0][0].callback_data
+
+
 @pytest.mark.asyncio
 async def test_start_command_shows_welcome_and_begin_button(bot_client):
     user = bot_client.create_user(user_id=101, first_name="Alice")
@@ -9,7 +17,7 @@ async def test_start_command_shows_welcome_and_begin_button(bot_client):
 
     assert user.has_received_message_containing("Добро пожаловать в superJourney")
     message = user.get_last_message()
-    assert message.reply_markup.inline_keyboard[0][0].callback_data == "begin"
+    assert _button_callback_data(message) == "begin"
 
 
 @pytest.mark.asyncio
@@ -46,7 +54,9 @@ async def test_answer_callback_advances_level(bot_client):
 
     await user.click_button("answer:1:1")
 
-    assert user.has_received_message_containing("Столица Франции?")
+    # Correct callback answers edit the existing riddle card instead of sending
+    # a new message, so assert against the latest message's updated text.
+    assert "Столица Франции?" in user.get_last_message().text
 
 
 @pytest.mark.asyncio
