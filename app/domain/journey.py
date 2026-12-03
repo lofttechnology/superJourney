@@ -1,3 +1,5 @@
+"""Предметная модель путешествия и загрузка загадок из YAML."""
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -7,6 +9,26 @@ import yaml
 
 @dataclass(frozen=True)
 class Riddle:
+    """Данные одной загадки и соответствующего ей уровня.
+
+    Attributes
+    ----------
+    title : str
+        Название места или уровня.
+    question : str
+        Текст загадки, показываемый игроку.
+    answer : str
+        Правильный ответ.
+    success_message : str
+        Сообщение после правильного ответа.
+    map_label : str
+        Подпись уровня на карте маршрута.
+    options : tuple[str, ...]
+        Варианты ответа для встроенной клавиатуры.
+    time_limit_seconds : int
+        Совместимое со старой конфигурацией ограничение времени в секундах.
+    """
+
     title: str
     question: str
     answer: str
@@ -17,7 +39,23 @@ class Riddle:
 
 
 def load_riddles(path: str | Path) -> list[Riddle]:
-    """Load and validate level definitions from YAML."""
+    """Загрузить и проверить определения уровней из YAML.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Путь к YAML-файлу с непустым списком уровней.
+
+    Returns
+    -------
+    list of Riddle
+        Проверенные уровни в том же порядке, что и в конфигурации.
+
+    Raises
+    ------
+    RuntimeError
+        Если файл отсутствует, YAML некорректен или данные уровней невалидны.
+    """
     config_path = Path(path)
     try:
         raw: Any = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -71,6 +109,27 @@ def load_riddles(path: str | Path) -> list[Riddle]:
 
 
 def _required_string(item: dict[str, Any], key: str, index: int) -> str:
+    """Получить обязательное непустое строковое поле уровня.
+
+    Parameters
+    ----------
+    item : dict[str, Any]
+        Словарь конфигурации одного уровня.
+    key : str
+        Имя обязательного поля.
+    index : int
+        Порядковый номер уровня для диагностического сообщения.
+
+    Returns
+    -------
+    str
+        Очищенное от пробелов значение поля.
+
+    Raises
+    ------
+    RuntimeError
+        Если поле отсутствует, не является строкой или содержит только пробелы.
+    """
     value = item.get(key)
     if not isinstance(value, str) or not value.strip():
         raise RuntimeError(f"Level {index} must define a non-empty '{key}'.")

@@ -49,8 +49,12 @@ class JourneyBot:
             name=f"journey-timer:{user_id}",
         )
 
-    async def _send_level(self, message: Message, bot: Bot, level: int) -> None:
-        user_id = message.from_user.id
+    async def _send_level(
+        self, message: Message, bot: Bot, level: int, user_id: int | None = None
+    ) -> None:
+        # Callback messages are authored by the bot; use the callback user's ID
+        # when this method is called from an inline-button handler.
+        user_id = user_id if user_id is not None else message.from_user.id
         card = await message.answer(
             self.game_service.get_stage_intro(level, user_id),
             reply_markup=self.game_service.build_inline_keyboard(level),
@@ -117,6 +121,12 @@ class JourneyBot:
         user = query.from_user
         data = query.data or ""
 
+        # Answer callbacks must remain unanswered until the result is known:
+        # Telegram only allows one answer per callback, and incorrect answers
+        # need to use that response to display an alert to the player.
+        if not data.startswith("answer:"):
+            await query.answer()
+
         if data == "restart":
             username, display = self._identity(user)
             self._cancel_timer(user.id)
@@ -153,6 +163,9 @@ class JourneyBot:
             return
         if data == "map":
             if query.message:
+                # The timer refreshes the riddle card in place. Pause it while
+                # the map is displayed so it cannot overwrite the map a moment later.
+                self._cancel_timer(user.id)
                 await query.message.edit_text(
                     self.game_service.map_text(level, bool(progress["completed"])),
                     reply_markup=self.game_service.build_inline_keyboard(level, "map"),
@@ -192,6 +205,7 @@ class JourneyBot:
                 return
             riddle = self.game_service.get_level(level)
             if self.repository.get_remaining_seconds(user.id, riddle.time_limit_seconds) <= 0:
+                await query.answer()
                 await self._handle_timeout_callback(query, bot, user.id, level)
                 return
             result = self.game_service.resolve_answer(level, option)
@@ -220,33 +234,38 @@ class JourneyBot:
         next_level = result["next_level"]
         self.repository.move_to_level(user_id, next_level)
         await message.answer(result["message"])
-        await self._send_level(message, bot, next_level)
+        await self._send_level(message, bot, next_level, user_id)
 
     async def _apply_callback_result(self, query: CallbackQuery, bot: Bot, user_id: int, level: int, result: dict) -> None:
         message = query.message
-        if not message:
-            return
         if not result["is_correct"]:
             await query.answer(result["message"], show_alert=True)
             return
+        await query.answer()
+        if not message:
+            return
+
         self._cancel_timer(user_id)
         if result["finished"]:
             elapsed = self.repository.mark_completed(user_id)
-            await message.edit_text(result["message"])
-            await message.answer(
+            await message.edit_text(
                 self.game_service.final_card(elapsed),
                 reply_markup=self.game_service.build_inline_keyboard(level, "finished"),
             )
             return
+
         next_level = result["next_level"]
         self.repository.move_to_level(user_id, next_level)
-        await message.edit_text(result["message"])
-        await self._send_level(message, bot, next_level)
+        await message.edit_text(
+            self.game_service.get_stage_intro(next_level, user_id),
+            reply_markup=self.game_service.build_inline_keyboard(next_level),
+        )
+        self._start_timer(bot, user_id, message.chat.id, message.message_id)
 
     async def _handle_timeout(self, message: Message, bot: Bot, user_id: int, level: int) -> None:
         self.repository.record_timeout(user_id)
         await message.answer("⌛ Время вышло! Уровень не потерян — отсчёт начался заново.")
-        await self._send_level(message, bot, level)
+        await self._send_level(message, bot, level, user_id)
 
     async def _handle_timeout_callback(self, query: CallbackQuery, bot: Bot, user_id: int, level: int) -> None:
         self._cancel_timer(user_id)

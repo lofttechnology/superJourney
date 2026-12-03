@@ -1,4 +1,4 @@
-# Python
+# Исключения Python и виртуальные окружения.
 __pycache__/
 *.py[cod]
 *.pyo
@@ -7,16 +7,17 @@ __pycache__/
 .venv/
 venv/
 .env.example
+.env
 
-# IDE
+# Настройки IDE.
 .vscode/
 .idea/
 
-# Build
+# Артефакты сборки.
 dist/
 build/
 *.egg-info/
 
-# OS
+# Системные файлы macOS и Windows.
 .DS_Store
 Thumbs.db

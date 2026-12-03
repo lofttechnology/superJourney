@@ -1,4 +1,4 @@
-from pathlib import Path
+"""Инфраструктурный слой приложения и реализации хранилищ."""
 
 from .database import UserProgressRepository
 
