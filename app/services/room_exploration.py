@@ -80,11 +80,11 @@ class RoomExploration:
         visible_items = ", ".join(items) if items else "рядом нет заметных предметов"
         return f"{room}\n\nПредметы: {visible_items}.\nМожно пройти: {directions}."
 
-    def _inspect(self, item_name: str) -> str:
-        item = self.current_room.items.find(item_name)
-        if item is None:
-            return f"Здесь не видно предмета «{item_name}». Осмотрись или перейди в другую часть комнаты."
-        return f"🔎 {item.name}: {self.item_descriptions[item.name.lower()]}"
+    def _inspect(self, item: str) -> str:
+        found_item = self.current_room.items.find(item)
+        if found_item is None:
+            return f"Здесь не видно предмета «{item}». Осмотрись или перейди в другую часть комнаты."
+        return f"🔎 {found_item.name}: {self.item_descriptions[found_item.name.lower()]}"
 
     def _move(self, direction: str) -> str:
         normalized = _DIRECTION_ALIASES.get(direction)
