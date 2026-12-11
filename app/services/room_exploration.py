@@ -1,22 +1,16 @@
 """Adventurelib-backed exploration of a configured room."""
 
 from adventurelib import Bag, Item, Pattern, Room
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 _DIRECTION_ALIASES = {
-    "север": "north",
-    "на север": "north",
-    "north": "north",
-    "юг": "south",
-    "на юг": "south",
-    "south": "south",
-    "восток": "east",
-    "на восток": "east",
-    "east": "east",
-    "запад": "west",
-    "на запад": "west",
-    "west": "west",
+    "север": "north", "на север": "north", "north": "north",
+    "юг": "south", "на юг": "south", "south": "south",
+    "восток": "east", "на восток": "east", "east": "east",
+    "запад": "west", "на запад": "west", "west": "west",
 }
+_DIRECTION_LABELS = {"north": "⬆️ Север", "south": "⬇️ Юг", "east": "➡️ Восток", "west": "⬅️ Запад"}
 
 
 class RoomExploration:
@@ -42,10 +36,11 @@ class RoomExploration:
             for direction, destination in area.get("exits", {}).items():
                 if direction not in {"north", "south", "east", "west"}:
                     raise ValueError(f"Unsupported room direction: {direction}")
-                room_direction = getattr(room, direction)
-                if room_direction is None:
+                if getattr(room, direction) is None:
                     setattr(room, direction, self.areas[destination])
 
+        # adventurelib's Pattern parser is used for typed commands; Telegram
+        # callbacks call the same movement and inspection actions directly.
         self.patterns = (
             (Pattern("осмотреться"), self._look),
             (Pattern("look"), self._look),
@@ -72,11 +67,51 @@ class RoomExploration:
                 return handler(**arguments)
         return None
 
+    def handle_action(self, action: str) -> str | None:
+        """Run an allow-listed inline-button action."""
+        parts = action.split(":")
+        if len(parts) == 2 and parts[0] == "move":
+            direction = parts[1]
+            if direction in self.current_room.exits():
+                return self._move(direction)
+            return "В этом направлении прохода нет."
+        if len(parts) == 2 and parts[0] == "inspect" and parts[1].isdigit():
+            items = self._visible_items()
+            index = int(parts[1])
+            if 0 <= index < len(items):
+                return self._inspect(items[index].name)
+            return "Этот предмет больше не виден в текущей части комнаты."
+        if action == "look":
+            return self._look()
+        if action == "help":
+            return self._help()
+        return None
+
+    def inline_keyboard(self) -> InlineKeyboardMarkup:
+        """Build movement and visible-item buttons for the current area."""
+        rows = [
+            [InlineKeyboardButton(text=_DIRECTION_LABELS[direction], callback_data=f"room:move:{direction}")]
+            for direction in self.current_room.exits()
+        ]
+        items = self._visible_items()
+        rows.extend(
+            [InlineKeyboardButton(text=f"🔎 {item.name}", callback_data=f"room:inspect:{index}")]
+            for index, item in enumerate(items)
+        )
+        rows.extend([
+            [InlineKeyboardButton(text="👀 Осмотреться", callback_data="room:look")],
+            [InlineKeyboardButton(text="❔ Помощь", callback_data="room:help")],
+        ])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def _visible_items(self) -> list[Item]:
+        return sorted(self.current_room.items, key=lambda item: item.name.casefold())
+
     def _look(self) -> str:
         room = self.current_room
         exits = room.exits()
         directions = ", ".join(self._direction_name(direction) for direction in exits) or "выходов не видно"
-        items = sorted(str(item) for item in room.items)
+        items = [item.name for item in self._visible_items()]
         visible_items = ", ".join(items) if items else "рядом нет заметных предметов"
         return f"{room}\n\nПредметы: {visible_items}.\nМожно пройти: {directions}."
 
@@ -87,8 +122,8 @@ class RoomExploration:
         return f"🔎 {found_item.name}: {self.item_descriptions[found_item.name.lower()]}"
 
     def _move(self, direction: str) -> str:
-        normalized = _DIRECTION_ALIASES.get(direction)
-        if normalized is None:
+        normalized = _DIRECTION_ALIASES.get(direction, direction)
+        if normalized not in {"north", "south", "east", "west"}:
             return "Направление не распознано. Используй север, юг, восток или запад."
         destination = self.current_room.exit(normalized)
         if destination is None:

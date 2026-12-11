@@ -57,10 +57,24 @@ def install_route_selection() -> None:
                 (route_id, user_id),
             )
 
+    def exploration_session(self, user_id: int, riddle) -> RoomExploration:
+        entry = self._exploration_sessions.get(user_id)
+        if entry is None or entry[0] != riddle.title:
+            session = RoomExploration(riddle.exploration)
+            self._exploration_sessions[user_id] = (riddle.title, session)
+            return session
+        return entry[1]
+
+    async def show_exploration(self, message: Message, user_id: int, riddle) -> None:
+        session = self._exploration_session(user_id, riddle)
+        await message.answer(
+            f"🕯️ Исследование: {riddle.title}\n\n{session.handle('осмотреться')}",
+            reply_markup=session.inline_keyboard(),
+        )
+
     async def start(self, message: Message) -> None:
         self._cancel_timer(message.from_user.id)
-        if hasattr(self, "_exploration_sessions"):
-            self._exploration_sessions.pop(message.from_user.id, None)
+        self._exploration_sessions.pop(message.from_user.id, None)
         await message.answer(
             "🗺️ Выбери маршрут загадок, который хочешь пройти:",
             reply_markup=self._route_keyboard(),
@@ -78,8 +92,7 @@ def install_route_selection() -> None:
         user = query.from_user
         if data == "restart":
             self._cancel_timer(user.id)
-            if hasattr(self, "_exploration_sessions"):
-                self._exploration_sessions.pop(user.id, None)
+            self._exploration_sessions.pop(user.id, None)
             await query.answer()
             if query.message:
                 await query.message.edit_text(
@@ -90,8 +103,7 @@ def install_route_selection() -> None:
         if data.startswith("route:"):
             await query.answer()
             try:
-                route_index = int(data.partition(":")[2])
-                route_id = self.route_ids[route_index]
+                route_id = self.route_ids[int(data.partition(":")[2])]
             except (ValueError, IndexError):
                 await query.answer("Не удалось определить маршрут. Запусти /start и выбери его снова.", show_alert=True)
                 return
@@ -116,34 +128,73 @@ def install_route_selection() -> None:
         route_id = progress.get("route_id") if progress else None
         token = self._route_context.set(route_id if route_id in self.routes else self.default_route)
         try:
+            if data.startswith("room:"):
+                if not progress or progress["completed"]:
+                    await query.answer("Исследование уже завершено или не начато.", show_alert=True)
+                    return
+                level = int(progress["level"])
+                riddle = self.game_service.get_level(level)
+                if not riddle.exploration:
+                    await query.answer("Эти действия доступны только в комнате.", show_alert=True)
+                    return
+                session = self._exploration_session(user.id, riddle)
+                response = session.handle_action(data[len("room:"):])
+                if response is None:
+                    await query.answer("Не удалось распознать действие.", show_alert=True)
+                    return
+                await query.answer()
+                if query.message:
+                    await query.message.edit_text(
+                        f"🕯️ Исследование: {riddle.title}\n\n{response}",
+                        reply_markup=session.inline_keyboard(),
+                    )
+                return
+
+            previous_level = int(progress["level"]) if progress and not progress["completed"] else None
+            previous_riddle = (
+                self.game_service.get_level(previous_level)
+                if previous_level and 1 <= previous_level <= self.game_service.total_levels
+                else None
+            )
             await original_callback(self, query, bot)
+            new_progress = self.repository.get_progress(user.id)
+            if new_progress and not new_progress["completed"]:
+                new_riddle = self.game_service.get_level(int(new_progress["level"]))
+                if new_riddle.exploration and (not previous_riddle or not previous_riddle.exploration):
+                    if query.message:
+                        await self._show_exploration(query.message, user.id, new_riddle)
+            elif new_progress and new_progress["completed"]:
+                self._exploration_sessions.pop(user.id, None)
         finally:
             self._route_context.reset(token)
 
     async def handle_text(self, message: Message, bot) -> None:
-        progress = self.repository.get_progress(message.from_user.id)
+        user_id = message.from_user.id
+        progress = self.repository.get_progress(user_id)
         route_id = progress.get("route_id") if progress else None
         token = self._route_context.set(route_id if route_id in self.routes else self.default_route)
         try:
-            if progress and not progress["completed"]:
-                level = int(progress["level"])
-                if 1 <= level <= self.game_service.total_levels:
-                    riddle = self.game_service.get_level(level)
-                    if riddle.exploration:
-                        session_entry = self._exploration_sessions.get(message.from_user.id)
-                        if session_entry is None or session_entry[0] != riddle.title:
-                            session = RoomExploration(riddle.exploration)
-                            self._exploration_sessions[message.from_user.id] = (riddle.title, session)
-                        else:
-                            session = session_entry[1]
-                        response = session.handle(message.text or "")
-                        if response is not None:
-                            await message.answer(response)
-                            return
+            previous_level = int(progress["level"]) if progress and not progress["completed"] else None
+            previous_riddle = (
+                self.game_service.get_level(previous_level)
+                if previous_level and 1 <= previous_level <= self.game_service.total_levels
+                else None
+            )
+            if progress and not progress["completed"] and previous_riddle and previous_riddle.exploration:
+                session = self._exploration_session(user_id, previous_riddle)
+                response = session.handle(message.text or "")
+                if response is not None:
+                    await message.answer(response, reply_markup=session.inline_keyboard())
+                    return
+
             await original_text(self, message, bot)
-            new_progress = self.repository.get_progress(message.from_user.id)
-            if new_progress and new_progress["completed"]:
-                self._exploration_sessions.pop(message.from_user.id, None)
+            new_progress = self.repository.get_progress(user_id)
+            if new_progress and not new_progress["completed"]:
+                new_riddle = self.game_service.get_level(int(new_progress["level"]))
+                if new_riddle.exploration and (not previous_riddle or not previous_riddle.exploration):
+                    await self._show_exploration(message, user_id, new_riddle)
+            elif new_progress and new_progress["completed"]:
+                self._exploration_sessions.pop(user_id, None)
         finally:
             self._route_context.reset(token)
 
@@ -153,6 +204,8 @@ def install_route_selection() -> None:
     JourneyBot.handle_text = handle_text
     JourneyBot._route_keyboard = route_keyboard
     JourneyBot._ensure_route_column = staticmethod(ensure_route_column)
+    JourneyBot._exploration_session = exploration_session
+    JourneyBot._show_exploration = show_exploration
     UserProgressRepository.start_game = start_game
     JourneyBot._route_selection_installed = True
 
