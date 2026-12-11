@@ -9,25 +9,7 @@ import yaml
 
 @dataclass(frozen=True)
 class Riddle:
-    """Данные одной загадки и соответствующего ей уровня.
-
-    Attributes
-    ----------
-    title : str
-        Название места или уровня.
-    question : str
-        Текст загадки, показываемый игроку.
-    answer : str
-        Правильный ответ.
-    success_message : str
-        Сообщение после правильного ответа.
-    map_label : str
-        Подпись уровня на карте маршрута.
-    options : tuple[str, ...]
-        Варианты ответа для встроенной клавиатуры.
-    time_limit_seconds : int
-        Совместимое со старой конфигурацией ограничение времени в секундах.
-    """
+    """Данные одной загадки и соответствующего ей уровня."""
 
     title: str
     question: str
@@ -36,26 +18,11 @@ class Riddle:
     map_label: str
     options: tuple[str, ...]
     time_limit_seconds: int
+    exploration: dict[str, Any] | None = None
 
 
 def load_riddles(path: str | Path) -> list[Riddle]:
-    """Загрузить и проверить определения уровней из YAML.
-
-    Parameters
-    ----------
-    path : str or pathlib.Path
-        Путь к YAML-файлу с непустым списком уровней.
-
-    Returns
-    -------
-    list of Riddle
-        Проверенные уровни в том же порядке, что и в конфигурации.
-
-    Raises
-    ------
-    RuntimeError
-        Если файл отсутствует, YAML некорректен или данные уровней невалидны.
-    """
+    """Загрузить и проверить определения уровней из YAML."""
     config_path = Path(path)
     try:
         raw: Any = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -94,6 +61,10 @@ def load_riddles(path: str | Path) -> list[Riddle]:
         if not isinstance(time_limit, int) or time_limit < 1:
             raise RuntimeError(f"Level {index} time_limit_seconds must be a positive integer.")
 
+        exploration = item.get("exploration")
+        if exploration is not None:
+            _validate_exploration(exploration, index)
+
         levels.append(
             Riddle(
                 title=title,
@@ -103,33 +74,40 @@ def load_riddles(path: str | Path) -> list[Riddle]:
                 map_label=str(item.get("map_label", f"📍 {title}")),
                 options=options,
                 time_limit_seconds=time_limit,
+                exploration=exploration,
             )
         )
     return levels
 
 
+def _validate_exploration(value: Any, index: int) -> None:
+    if not isinstance(value, dict):
+        raise RuntimeError(f"Level {index} exploration must be a mapping.")
+    areas = value.get("areas")
+    if not isinstance(areas, list) or not areas:
+        raise RuntimeError(f"Level {index} exploration must define a non-empty areas list.")
+    area_ids = {area.get("id") for area in areas if isinstance(area, dict)}
+    if len(area_ids) != len(areas) or None in area_ids:
+        raise RuntimeError(f"Level {index} exploration areas must have unique ids.")
+    if value.get("start_area") not in area_ids:
+        raise RuntimeError(f"Level {index} exploration start_area must match an area id.")
+    for area in areas:
+        if not isinstance(area.get("description"), str) or not area["description"].strip():
+            raise RuntimeError(f"Level {index} exploration areas need descriptions.")
+        if not isinstance(area.get("exits", {}), dict):
+            raise RuntimeError(f"Level {index} exploration exits must be a mapping.")
+        for destination in area.get("exits", {}).values():
+            if destination not in area_ids:
+                raise RuntimeError(f"Level {index} exploration exit points to an unknown area.")
+        items = area.get("items", [])
+        if not isinstance(items, list):
+            raise RuntimeError(f"Level {index} exploration items must be a list.")
+        for item in items:
+            if not isinstance(item, dict) or not item.get("name") or not item.get("description"):
+                raise RuntimeError(f"Level {index} exploration items need a name and description.")
+
+
 def _required_string(item: dict[str, Any], key: str, index: int) -> str:
-    """Получить обязательное непустое строковое поле уровня.
-
-    Parameters
-    ----------
-    item : dict[str, Any]
-        Словарь конфигурации одного уровня.
-    key : str
-        Имя обязательного поля.
-    index : int
-        Порядковый номер уровня для диагностического сообщения.
-
-    Returns
-    -------
-    str
-        Очищенное от пробелов значение поля.
-
-    Raises
-    ------
-    RuntimeError
-        Если поле отсутствует, не является строкой или содержит только пробелы.
-    """
     value = item.get(key)
     if not isinstance(value, str) or not value.strip():
         raise RuntimeError(f"Level {index} must define a non-empty '{key}'.")

@@ -9,19 +9,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from app.handlers.telegram_handlers import JourneyBot
 from app.infrastructure.database import UserProgressRepository
 from app.services.game_service import GameService
-
-
-class _RouteAwareGameService:
-    """Delegate game operations to the service selected in this task context."""
-
-    def __init__(self, services: dict, route_context: ContextVar, default_route: str):
-        self._services = services
-        self._route_context = route_context
-        self._default_route = default_route
-
-    def __getattr__(self, name: str):
-        route_id = self._route_context.get() or self._default_route
-        return getattr(self._services[route_id], name)
+from app.services.room_exploration import RoomExploration
 
 
 def install_route_selection() -> None:
@@ -49,6 +37,7 @@ def install_route_selection() -> None:
         self.game_service = _RouteAwareGameService(
             self._game_services, self._route_context, self.default_route
         )
+        self._exploration_sessions: dict[int, tuple[str, RoomExploration]] = {}
         self._ensure_route_column(repository)
         self.router = Router(name="journey")
         self._timer_tasks = {}
@@ -70,6 +59,8 @@ def install_route_selection() -> None:
 
     async def start(self, message: Message) -> None:
         self._cancel_timer(message.from_user.id)
+        if hasattr(self, "_exploration_sessions"):
+            self._exploration_sessions.pop(message.from_user.id, None)
         await message.answer(
             "🗺️ Выбери маршрут загадок, который хочешь пройти:",
             reply_markup=self._route_keyboard(),
@@ -87,6 +78,8 @@ def install_route_selection() -> None:
         user = query.from_user
         if data == "restart":
             self._cancel_timer(user.id)
+            if hasattr(self, "_exploration_sessions"):
+                self._exploration_sessions.pop(user.id, None)
             await query.answer()
             if query.message:
                 await query.message.edit_text(
@@ -103,6 +96,7 @@ def install_route_selection() -> None:
                 await query.answer("Не удалось определить маршрут. Запусти /start и выбери его снова.", show_alert=True)
                 return
             self._cancel_timer(user.id)
+            self._exploration_sessions.pop(user.id, None)
             username, display = self._identity(user)
             self.repository.start_game(user.id, username, display, route_id=route_id)
             token = self._route_context.set(route_id)
@@ -131,7 +125,25 @@ def install_route_selection() -> None:
         route_id = progress.get("route_id") if progress else None
         token = self._route_context.set(route_id if route_id in self.routes else self.default_route)
         try:
+            if progress and not progress["completed"]:
+                level = int(progress["level"])
+                if 1 <= level <= self.game_service.total_levels:
+                    riddle = self.game_service.get_level(level)
+                    if riddle.exploration:
+                        session_entry = self._exploration_sessions.get(message.from_user.id)
+                        if session_entry is None or session_entry[0] != riddle.title:
+                            session = RoomExploration(riddle.exploration)
+                            self._exploration_sessions[message.from_user.id] = (riddle.title, session)
+                        else:
+                            session = session_entry[1]
+                        response = session.handle(message.text or "")
+                        if response is not None:
+                            await message.answer(response)
+                            return
             await original_text(self, message, bot)
+            new_progress = self.repository.get_progress(message.from_user.id)
+            if new_progress and new_progress["completed"]:
+                self._exploration_sessions.pop(message.from_user.id, None)
         finally:
             self._route_context.reset(token)
 
@@ -143,3 +155,16 @@ def install_route_selection() -> None:
     JourneyBot._ensure_route_column = staticmethod(ensure_route_column)
     UserProgressRepository.start_game = start_game
     JourneyBot._route_selection_installed = True
+
+
+class _RouteAwareGameService:
+    """Delegate game operations to the service selected in this task context."""
+
+    def __init__(self, services: dict, route_context: ContextVar, default_route: str):
+        self._services = services
+        self._route_context = route_context
+        self._default_route = default_route
+
+    def __getattr__(self, name: str):
+        route_id = self._route_context.get() or self._default_route
+        return getattr(self._services[route_id], name)

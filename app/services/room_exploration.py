@@ -1,0 +1,107 @@
+"""Adventurelib-backed exploration of a configured room."""
+
+from adventurelib import Bag, Item, Pattern, Room
+
+
+_DIRECTION_ALIASES = {
+    "север": "north",
+    "на север": "north",
+    "north": "north",
+    "юг": "south",
+    "на юг": "south",
+    "south": "south",
+    "восток": "east",
+    "на восток": "east",
+    "east": "east",
+    "запад": "west",
+    "на запад": "west",
+    "west": "west",
+}
+
+
+class RoomExploration:
+    """A per-player world built from the exploration section of a level YAML."""
+
+    def __init__(self, config: dict):
+        self.config = config
+        self.areas: dict[str, Room] = {}
+        self.item_descriptions: dict[str, str] = {}
+        self.current_area_id = config["start_area"]
+
+        for area in config["areas"]:
+            room = Room(area["description"])
+            room.items = Bag()
+            self.areas[area["id"]] = room
+            for item_data in area.get("items", []):
+                item = Item(item_data["name"], *item_data.get("aliases", []))
+                room.items.add(item)
+                self.item_descriptions[item.name.lower()] = item_data["description"]
+
+        for area in config["areas"]:
+            room = self.areas[area["id"]]
+            for direction, destination in area.get("exits", {}).items():
+                if direction not in {"north", "south", "east", "west"}:
+                    raise ValueError(f"Unsupported room direction: {direction}")
+                room_direction = getattr(room, direction)
+                if room_direction is None:
+                    setattr(room, direction, self.areas[destination])
+
+        self.patterns = (
+            (Pattern("осмотреться"), self._look),
+            (Pattern("look"), self._look),
+            (Pattern("помощь"), self._help),
+            (Pattern("help"), self._help),
+            (Pattern("осмотреть ITEM"), self._inspect),
+            (Pattern("изучить ITEM"), self._inspect),
+            (Pattern("inspect ITEM"), self._inspect),
+            (Pattern("идти DIRECTION"), self._move),
+            (Pattern("перейти DIRECTION"), self._move),
+            (Pattern("go DIRECTION"), self._move),
+        )
+
+    @property
+    def current_room(self) -> Room:
+        return self.areas[self.current_area_id]
+
+    def handle(self, command: str) -> str | None:
+        """Parse an adventurelib command; return None for an answer/non-command."""
+        words = command.strip().lower().split()
+        for pattern, handler in self.patterns:
+            arguments = pattern.match(words)
+            if arguments is not None:
+                return handler(**arguments)
+        return None
+
+    def _look(self) -> str:
+        room = self.current_room
+        exits = room.exits()
+        directions = ", ".join(self._direction_name(direction) for direction in exits) or "выходов не видно"
+        items = sorted(str(item) for item in room.items)
+        visible_items = ", ".join(items) if items else "рядом нет заметных предметов"
+        return f"{room}\n\nПредметы: {visible_items}.\nМожно пройти: {directions}."
+
+    def _inspect(self, item_name: str) -> str:
+        item = self.current_room.items.find(item_name)
+        if item is None:
+            return f"Здесь не видно предмета «{item_name}». Осмотрись или перейди в другую часть комнаты."
+        return f"🔎 {item.name}: {self.item_descriptions[item.name.lower()]}"
+
+    def _move(self, direction: str) -> str:
+        normalized = _DIRECTION_ALIASES.get(direction)
+        if normalized is None:
+            return "Направление не распознано. Используй север, юг, восток или запад."
+        destination = self.current_room.exit(normalized)
+        if destination is None:
+            return f"В направлении «{self._direction_name(normalized)}» прохода нет."
+        self.current_area_id = next(
+            area_id for area_id, room in self.areas.items() if room is destination
+        )
+        return f"Ты перемещаешься: {self._direction_name(normalized)}.\n\n{self._look()}"
+
+    def _help(self) -> str:
+        commands = self.config.get("commands", [])
+        return "Команды исследования:\n" + "\n".join(f"• {command}" for command in commands)
+
+    @staticmethod
+    def _direction_name(direction: str) -> str:
+        return {"north": "север", "south": "юг", "east": "восток", "west": "запад"}[direction]
